@@ -1,9 +1,25 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, SafeAreaView, Platform, StatusBar as RNStatusBar, Image, Pressable, ActivityIndicator, Modal, Button } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, SafeAreaView, Platform, StatusBar as RNStatusBar, Image, Pressable, ActivityIndicator, Modal, Button } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import Checkbox from 'expo-checkbox';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import {
+  GluestackUIProvider,
+  Input,
+  InputField,
+  Button as GButton,
+  ButtonText,
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogBody,
+  AlertDialogFooter,
+  Heading,
+} from '@gluestack-ui/themed';
+import { config } from '@gluestack-ui/config';
 import TaskList from './src/components/TaskList';
+import EmptyState from './src/components/EmptyState';
 import { addTask, deleteTask, getAllTasks, updateTask, TaskItem } from './src/utils/handle-api';
 import { globalStyles } from './src/styles/global';
 import AboutScreen from './src/components/AboutScreen';
@@ -26,6 +42,7 @@ export default function App() {
   const [dueDate, setDueDate] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [priority, setPriority] = useState<'Baixa' | 'Média' | 'Alta'>('Baixa');
+  const [deleteDialogTaskId, setDeleteDialogTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     // TODO (Zustand): Atualize esta chamada para usar a action correspondente da store
@@ -67,8 +84,25 @@ export default function App() {
     if (selectedDate) setDueDate(selectedDate);
   };
 
+  const requestDelete = (id: string) => setDeleteDialogTaskId(id);
+  const cancelDelete = () => setDeleteDialogTaskId(null);
+  const confirmDelete = () => {
+    if (deleteDialogTaskId) deleteTask(deleteDialogTaskId, setTasks);
+    setDeleteDialogTaskId(null);
+  };
+
+  const filteredTasks = tasks.filter(t => {
+    if (filter === 'completed') return t.completed;
+    if (filter === 'pending') return !t.completed;
+    return true;
+  });
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <GluestackUIProvider config={config}>
+    <SafeAreaView
+      className="flex-1 bg-gray-100"
+      style={{ paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0 }}
+    >
       <View style={styles.container}>
         <View style={styles.headerContainer}>
           {logoError ? (
@@ -138,15 +172,15 @@ export default function App() {
         </View>
 
         {/* TODO (Zustand): Remova as props tasks, onUpdate e onDelete após refatorar o TaskList */}
-        <TaskList 
-          tasks={tasks.filter(t => {
-            if (filter === 'completed') return t.completed;
-            if (filter === 'pending') return !t.completed;
-            return true;
-          })} 
-          onUpdate={updateMode} 
-          onDelete={(id) => deleteTask(id, setTasks)} 
-        />
+        {!loading && filteredTasks.length === 0 ? (
+          <EmptyState />
+        ) : (
+          <TaskList
+            tasks={filteredTasks}
+            onUpdate={updateMode}
+            onDelete={requestDelete}
+          />
+        )}
 
         {loading && (
           <View style={styles.loaderContainer}>
@@ -165,13 +199,14 @@ export default function App() {
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>{isUpdating ? "Editar Tarefa" : "Nova Tarefa"}</Text>
             
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Nome da tarefa..."
-              value={text}
-              maxLength={50}
-              onChangeText={setText}
-            />
+            <Input variant="outline" size="md" mb="$4">
+              <InputField
+                placeholder="Nome da tarefa..."
+                value={text}
+                maxLength={50}
+                onChangeText={setText}
+              />
+            </Input>
 
             <View style={styles.fieldRow}>
               <Text style={styles.fieldLabel}>Data limite:</Text>
@@ -244,13 +279,14 @@ export default function App() {
               <TouchableOpacity style={styles.modalCancelBtn} onPress={resetForm}>
                 <Text style={styles.modalCancelText}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.modalSaveBtn, !text.trim() && styles.modalSaveBtnDisabled]} 
+              <GButton
+                bg="$black"
                 onPress={handleSave}
-                disabled={!text.trim()}
+                isDisabled={!text.trim()}
+                opacity={!text.trim() ? 0.4 : 1}
               >
-                <Text style={styles.modalSaveText}>Salvar</Text>
-              </TouchableOpacity>
+                <ButtonText>Salvar</ButtonText>
+              </GButton>
             </View>
           </View>
         </View>
@@ -264,17 +300,33 @@ export default function App() {
         <AboutScreen onClose={() => setAboutModalVisible(false)} />
       </Modal>
 
+      <AlertDialog isOpen={!!deleteDialogTaskId} onClose={cancelDelete}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <Heading size="md">Excluir tarefa</Heading>
+          </AlertDialogHeader>
+          <AlertDialogBody>
+            <Text>Tem certeza que deseja excluir esta tarefa?</Text>
+          </AlertDialogBody>
+          <AlertDialogFooter>
+            <GButton variant="outline" action="secondary" onPress={cancelDelete} mr="$3">
+              <ButtonText>Cancelar</ButtonText>
+            </GButton>
+            <GButton bg="$red600" onPress={confirmDelete}>
+              <ButtonText>Excluir</ButtonText>
+            </GButton>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <StatusBar style="auto" />
     </SafeAreaView>
+    </GluestackUIProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: globalStyles.backgroundColor,
-    paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0,
-  },
   container: {
     flex: 1,
     maxWidth: 600,
@@ -418,15 +470,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textAlign: 'center',
   },
-  modalInput: {
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 4,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    marginBottom: 16,
-  },
   fieldRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -479,20 +522,6 @@ const styles = StyleSheet.create({
   },
   modalCancelText: {
     color: '#666',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  modalSaveBtn: {
-    backgroundColor: '#000',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 4,
-  },
-  modalSaveBtnDisabled: {
-    backgroundColor: '#ccc',
-  },
-  modalSaveText: {
-    color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
   },
